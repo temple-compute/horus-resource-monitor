@@ -1,14 +1,22 @@
 # Copyright (C) 2026 YOUR_ORGANIZATION_NAME
 # Licensed under the MIT License. See LICENSE for details.
 """
-Shared pytest configuration and fixtures for my_plugin tests.
+Shared pytest configuration and fixtures for horus_resource_monitor tests.
 """
 
+import os
+import tempfile
 from collections.abc import Generator
 
 import pytest
 from horus_runtime.context import HorusContext, _runtime_ctx
 from horus_runtime.registry.auto_registry import AutoRegistry
+
+# Keep the report subscriber's atexit flush out of the repo during tests.
+os.environ.setdefault(
+    "HORUS_RESOURCE_REPORT",
+    os.path.join(tempfile.gettempdir(), "horus_resource_report.test.json"),
+)
 
 
 def pytest_configure(config: pytest.Config) -> None:

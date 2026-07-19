@@ -1,19 +1,30 @@
 [project]
-name = "horus-runtime-plugin"
-description = "A custom plugin for the Horus runtime, providing additional functionality and integrations."
+name = "horus-resource-monitor"
+description = "Horus runtime plugin that measures each task's RAM, CPU, wall time, disk I/O and GPU usage and reports it."
 requires-python = ">=3.13"
 license = "MIT"
 classifiers = [
   "Programming Language :: Python :: 3",
 ]
-dependencies = ["horus-runtime>=0.1.3"]
+dependencies = ["horus-runtime>=0.1.7"]
 dynamic = ["version"]
+
+# Local dev: build against the in-tree horus-runtime (carries the
+# TargetCommandMiddleware domain this plugin relies on). Remove for release.
+[tool.uv.sources]
+horus-runtime = { path = "../horus-runtime", editable = true }
 
 # ================
 # Plugin entry-points
 # ================
-[project.entry-points."horus.task"]
-custom_task = "my_plugin.task.custom_task"
+[project.entry-points."horus.middleware.target_command"]
+resource_instrument = "horus_resource_monitor.middleware.command_instrument"
+
+[project.entry-points."horus.middleware.task"]
+task_resources = "horus_resource_monitor.middleware.task_resources"
+
+[project.entry-points."horus.subscriber"]
+resource_report = "horus_resource_monitor.event.report_subscriber"
 
 # ================
 
@@ -35,7 +46,7 @@ requires = ["hatchling>=1.29,<2.0", "uv-dynamic-versioning>=0.14.0,<1.0"]
 build-backend = "hatchling.build"
 
 [tool.coverage.run]
-source = ["my_plugin"]
+source = ["horus_resource_monitor"]
 
 [tool.coverage.report]
 omit = ["tests/*"]
@@ -45,14 +56,14 @@ omit = ["tests/*"]
 source = "uv-dynamic-versioning"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/my_plugin"]
+packages = ["src/horus_resource_monitor"]
 # py.typed ships the type marker; compiled translations are git-ignored (*.mo)
 # but must ship in the wheel.
-artifacts = ["src/my_plugin/py.typed", "src/my_plugin/locale/**/*.mo"]
+artifacts = ["src/horus_resource_monitor/py.typed", "src/horus_resource_monitor/locale/**/*.mo"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/my_plugin", "tests"]
-artifacts = ["src/my_plugin/py.typed", "src/my_plugin/locale/**/*.mo"]
+include = ["src/horus_resource_monitor", "tests"]
+artifacts = ["src/horus_resource_monitor/py.typed", "src/horus_resource_monitor/locale/**/*.mo"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -68,7 +79,7 @@ warn_required_dynamic_aliases = true
 [tool.pytest.ini_options]
 addopts = """
     --verbose
-    --cov=src/my_plugin
+    --cov=src/horus_resource_monitor
     --cov-report=html
     --cov-report=term-missing
     --cov-fail-under=90
@@ -114,7 +125,7 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["SLF001"]
+"tests/**/*.py" = ["SLF001", "PLR2004"]
 
 [tool.ruff.format]
 quote-style = "double"

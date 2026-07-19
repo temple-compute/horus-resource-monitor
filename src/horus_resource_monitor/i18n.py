@@ -15,4 +15,6 @@ from pathlib import Path
 
 from horus_runtime.i18n import make_translator
 
-tr = make_translator("my_plugin", Path(__file__).parent / "locale")
+tr = make_translator(
+    "horus_resource_monitor", Path(__file__).parent / "locale"
+)
