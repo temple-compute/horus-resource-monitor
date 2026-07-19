@@ -6,13 +6,8 @@ license = "MIT"
 classifiers = [
   "Programming Language :: Python :: 3",
 ]
-dependencies = ["horus-runtime>=0.1.7"]
+dependencies = ["horus-runtime>=0.2.0"]
 dynamic = ["version"]
-
-# Local dev: build against the in-tree horus-runtime (carries the
-# TargetCommandMiddleware domain this plugin relies on). Remove for release.
-[tool.uv.sources]
-horus-runtime = { path = "../horus-runtime", editable = true }
 
 # ================
 # Plugin entry-points
@@ -59,11 +54,17 @@ source = "uv-dynamic-versioning"
 packages = ["src/horus_resource_monitor"]
 # py.typed ships the type marker; compiled translations are git-ignored (*.mo)
 # but must ship in the wheel.
-artifacts = ["src/horus_resource_monitor/py.typed", "src/horus_resource_monitor/locale/**/*.mo"]
+artifacts = [
+  "src/horus_resource_monitor/py.typed",
+  "src/horus_resource_monitor/locale/**/*.mo"
+]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/horus_resource_monitor", "tests"]
-artifacts = ["src/horus_resource_monitor/py.typed", "src/horus_resource_monitor/locale/**/*.mo"]
+artifacts = [
+  "src/horus_resource_monitor/py.typed",
+  "src/horus_resource_monitor/locale/**/*.mo"
+]
 
 [tool.mypy]
 python_version = "3.13"
@@ -130,6 +131,11 @@ convention = "google"
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+# Local dev: build against the in-tree horus-runtime (carries the
+# TargetCommandMiddleware domain this plugin relies on). Remove for release.
+[tool.uv.sources]
+horus-runtime = { path = "../horus-runtime", editable = true }
 
 [tool.uv-dynamic-versioning]
 fallback-version = "0.0.1"
