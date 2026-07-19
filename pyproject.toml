@@ -132,10 +132,5 @@ convention = "google"
 quote-style = "double"
 indent-style = "space"
 
-# Local dev: build against the in-tree horus-runtime (carries the
-# TargetCommandMiddleware domain this plugin relies on). Remove for release.
-[tool.uv.sources]
-horus-runtime = { path = "../horus-runtime", editable = true }
-
 [tool.uv-dynamic-versioning]
 fallback-version = "0.0.1"
