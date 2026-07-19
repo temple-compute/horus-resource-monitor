@@ -1,153 +1,80 @@
-# my-plugin
+# horus-resource-monitor
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A template for building plugins for [horus-runtime](https://github.com/temple-compute/horus-runtime).
+A [horus-runtime](https://github.com/temple-compute/horus-runtime) plugin that
+measures each task's **RAM, CPU, wall time, disk I/O and GPU** usage and writes
+a report at the end of a run.
 
 ---
 
-## Overview
+## How it works
 
-**horus-runtime** loads plugins through Python [entry points](https://packaging.python.org/en/latest/specifications/entry-points/). Any package that declares an entry point under one of the `horus.*` groups is automatically discovered and registered when `HorusContext.boot()` is called.
+Tasks may run on a local machine or a remote **SSH** host, reachable only
+through the target channel. So instead of sampling from the orchestrator (which
+would measure the wrong machine), the plugin **wraps the task's command** with
+instrumentation that runs *on the host where the task runs*:
 
-This repository is a batteries-included starting point. It ships with:
+- `/usr/bin/time -v` captures peak RSS, wall/user/system time, %CPU and
+  filesystem I/O into a file next to the job.
+- A backgrounded `nvidia-smi` logger captures peak GPU memory / utilisation
+  (best-effort; skipped when there is no NVIDIA GPU).
 
-- A concrete `CustomTask` that extends `BaseTask`.
-- A plugin-scoped i18n module (`my_plugin.i18n`) so your strings can be translated independently of the runtime.
-- A `pytest` test skeleton with a shared `HorusContext` fixture.
-- A `Makefile` with the same targets used by the runtime itself (lint, type-check, format, i18n, …).
-- Pre-commit hooks for ruff, mypy, and Babel completeness checks.
+After the task finishes, the plugin reads those files back over the same target
+channel (`get_file`) — so it works identically for local and SSH targets — and
+emits a `TaskResourceEvent`. A subscriber aggregates all tasks into a summary
+table (logged) and a JSON report.
 
----
+Three components, wired via entry points:
 
-## Repository structure
+| Entry point | Class | Role |
+|---|---|---|
+| `horus.middleware.target_command` | `ResourceCommandMiddleware` | Rewrites the command to add instrumentation |
+| `horus.middleware.task` | `TaskResourceMiddleware` | Reads results after the task, emits `TaskResourceEvent` |
+| `horus.subscriber` | `ResourceReportSubscriber` | Renders the summary table + writes the JSON report |
+
+The `horus.middleware.target_command` domain is provided by horus-runtime's
+`TargetCommandMiddleware`, which lets a plugin transform a command for every
+target type transparently — no per-task configuration.
+
+## Report
+
+At workflow end (and via an `atexit` backstop for single-task runs), a table is
+logged and a JSON report is written:
 
 ```
-src/
-└── my_plugin/
-    ├── __init__.py
-    ├── i18n.py                  # plugin-scoped gettext wrapper
-    ├── locale/
-    │   └── messages.pot         # translatable strings template
-    └── task/
-        ├── __init__.py
-        └── custom_task.py       # example task
-tests/
-├── __init__.py
-├── conftest.py                  # shared fixtures (registry, HorusContext)
-└── unit/
-    ├── __init__.py
-    └── test_custom_task.py
-babel.cfg
-Makefile
-pyproject.toml
+TASK                       WALL(s)   RAM(MB)   CPU%     IO_R     IO_W
+train                        41.00    2148.0    310      128     4096
 ```
 
----
+Set `HORUS_RESOURCE_REPORT` to choose the JSON path (default
+`./horus_resource_report.json`).
 
-## Extending horus-runtime
+## Limitations
 
-### Extension points
-
-The runtime defines the following entry point groups. A plugin can contribute to one or more of them by declaring the group and pointing it at the module that defines the subclass.
-
-| Group | Base class | `registry_key` field | Purpose |
-|---|---|---|---|
-| `horus.task` | `BaseTask` | `kind` | Unit of work executed by the runtime |
-| `horus.artifact` | `BaseArtifact` | `kind` | Data produced or consumed by a task |
-| `horus.executor` | `BaseExecutor` | `kind` | Runs a task in a specific environment (local, SLURM, …) |
-| `horus.runtime` | `BaseRuntime` | `kind` | Prepares the command/script handed to an executor |
-| `horus.target` | `BaseTarget` | `kind` | Describes *where* a task is dispatched |
-| `horus.event` | `BaseEvent` | `event_type` | Structured event emitted on the event bus |
-
-### How registration works
-
-When `HorusContext.boot()` runs, it calls `AutoRegistry.init_registry()`, which:
-
-1. Iterates every installed package's `horus.*` entry point groups.
-2. Calls `.load()` on each entry point, importing the declared module.
-3. The act of importing the module executes the class body, which triggers `AutoRegistry` and adds the class to the correct registry under its discriminator key.
-
-Declaring an entry point is therefore sufficient, you do not need to call any registration function manually.
-
-### Adding a task
-
-Subclass `BaseTask`, set a globally unique `kind`, implement `_run()`, and declare the entry point in `pyproject.toml` under `[project.entry-points."horus.task"]`. Re-sync with `uv sync`.
-
-### Adding an artifact
-
-Subclass `BaseArtifact` and implement `exists()`, `hash()`, and `size()`. Declare the entry point under `[project.entry-points."horus.artifact"]`.
-
-### Adding an executor
-
-Subclass `BaseExecutor` and implement `execute()`. Optionally restrict accepted runtimes via the `runtimes` class variable. Declare the entry point under `[project.entry-points."horus.executor"]`.
-
-### Adding a custom event
-
-Subclass `BaseEvent`, set `event_type`, and emit via `ctx.bus.emit(...)`. Subscribe by subclassing `HorusEventSubscriber` and adding a matching `on_<event_type>` method.
-
-> Full class signatures, field references, and worked examples are at [docs.templecompute.com](https://docs.templecompute.com/docs/sdk/overview).
-
----
-
-## Internationalization (i18n)
-
-Each plugin maintains its **own** gettext domain and locale directory, independent of the runtime's translations.
-
-### How it works
-
-`src/my_plugin/i18n.py` wraps Python's `gettext` module, looking for compiled `.mo` files in `src/my_plugin/locale/<lang>/LC_MESSAGES/my_plugin.mo`. If no catalog exists for the detected locale, it falls back to returning the original string unchanged.
-
-Import the wrapper as `_` (required by Babel's extractor) in any module with user-visible strings. Use `make babel-extract` → edit `.po` → `make babel-check` to update translations. The pre-commit hook prevents committing incomplete catalogs.
-
-> Full i18n workflow and plural-form reference: [docs.templecompute.com](https://docs.templecompute.com/docs/sdk/i18n).
+- RAM/CPU/IO need GNU coreutils `time` on the host (Linux). On hosts whose
+  `/usr/bin/time` lacks `-v` (e.g. macOS/BSD) the task still runs and the report
+  shows **wall time only**.
+- GPU metrics are NVIDIA-only (`nvidia-smi`).
+- Only commands dispatched through `target.run_command` (e.g. the shell
+  executor) are instrumented.
 
 ---
 
 ## Development
 
-### Requirements
-
-- Python ≥ 3.13
-- `horus-runtime` ≥ 0.1.1 (install from source or PyPI)
-- [uv](https://docs.astral.sh/uv/) for managing the virtual environment and dependencies
-
-### Setup
-
-This project uses [uv](https://docs.astral.sh/uv/) for dependency management and
-[hatchling](https://hatch.pypa.io/) + [`uv-dynamic-versioning`](https://github.com/ninoseki/uv-dynamic-versioning)
-for packaging. The version is derived from git tags (`vX.Y.Z`), falling back to
-`0.0.1` when no tag is present — never hard-code a version.
+Requires Python ≥ 3.13 and [uv](https://docs.astral.sh/uv/). During local
+development the plugin builds against the in-tree horus-runtime via
+`[tool.uv.sources]` in `pyproject.toml` (it depends on the
+`TargetCommandMiddleware` domain).
 
 ```bash
-# Create the virtualenv and install the project + dev dependencies
-uv sync --group dev
-
-# Install pre-commit hooks
-uv run pre-commit install
+uv sync --group dev      # create venv + install (editable horus-runtime)
+uv run make test         # pytest + coverage
+uv run make lint         # ruff + mypy (strict)
 ```
-
-Run any command inside the environment with `uv run ...` (e.g. `uv run make test`).
-Cut a release by pushing a tag: `git tag v0.1.0 && git push --tags`, then publish a
-GitHub release — the `release` workflow builds and uploads to PyPI.
-
-### Common commands
-
-| Command | Description |
-|---|---|
-| `make test` | Run the full test suite with coverage |
-| `make lint` | ruff + mypy |
-| `make format` | Auto-fix with ruff |
-| `make type-check` | mypy only |
-| `make babel-extract` | Update `messages.pot` |
-| `make babel-add LANG=es` | Add a new language |
-| `make babel-check` | Verify all strings are translated |
-| `make clean` | Remove build artefacts and caches |
-
----
 
 ## License
 
-MIT (`license = "MIT"` in `pyproject.toml`). Add a `LICENSE` file with your
-copyright holder if you intend to distribute.
+MIT.
