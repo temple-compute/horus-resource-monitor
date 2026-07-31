@@ -4,8 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A [horus-runtime](https://github.com/temple-compute/horus-runtime) plugin that
-measures each task's **RAM, CPU, wall time, disk I/O and GPU** usage and writes
-a report at the end of a run.
+measures each task's **RAM, CPU, wall time, disk I/O and GPU** usage, streams a
+live time series while the task runs, and writes a report at the end of a run.
 
 ---
 
@@ -20,6 +20,8 @@ instrumentation that runs *on the host where the task runs*:
   filesystem I/O into a file next to the job.
 - A backgrounded `nvidia-smi` logger captures peak GPU memory / utilisation
   (best-effort; skipped when there is no NVIDIA GPU).
+- A backgrounded `ps` sampler writes a **time series** of the task's process
+  group, one row per second, for charting (see below).
 
 After the task finishes, the plugin reads those files back over the same target
 channel (`get_file`) — so it works identically for local and SSH targets — and
@@ -51,14 +53,42 @@ train                        41.00    2148.0    310      128     4096
 Set `HORUS_RESOURCE_REPORT` to choose the JSON path (default
 `./horus_resource_report.json`).
 
+## Time series
+
+Alongside the aggregate report, the sampler writes `resource-usage.csv` into the
+task's **side-artifacts directory**, so the runtime collects and uploads it as a
+side product with no extra transfer step:
+
+```
+epoch,rss_kb,cpu_s,gpu_mem_mb,gpu_util_pct
+1785494245,82560,0.13,,
+1785494246,124448,1.17,,
+```
+
+`cpu_s` is *cumulative* CPU seconds for the whole process group, not a
+percentage: `ps -o pcpu` reports a lifetime average, which flattens exactly the
+spikes a chart exists to show. `parse_samples()` differentiates consecutive rows
+into an instantaneous `cpu_pct`.
+
+While the task runs, `TaskResourceMiddleware` re-reads that file over the target
+channel every `HORUS_RESOURCE_STREAM_INTERVAL` seconds (default 5) and emits the
+new rows as a batched `TaskResourceSampleEvent`, so a consumer can chart a task
+live. Sampling period is `HORUS_RESOURCE_SAMPLE_INTERVAL` (default and minimum
+1 second: `date +%s` has no sub-second resolution in POSIX `sh`).
+
 ## Limitations
 
-- RAM/CPU/IO need GNU coreutils `time` on the host (Linux). On hosts whose
-  `/usr/bin/time` lacks `-v` (e.g. macOS/BSD) the task still runs and the report
-  shows **wall time only**.
+- Aggregate RAM/CPU/IO come from GNU `time -v` or BSD `time -l`; on a host with
+  neither, the task still runs and the report shows **wall time only**.
 - GPU metrics are NVIDIA-only (`nvidia-smi`).
 - Only commands dispatched through `target.run_command` (e.g. the shell
   executor) are instrumented.
+- The sampler writes to `$HORUS_SIDE_ARTIFACTS_DIR`, falling back to
+  `<cwd>/side-artifacts`. An executor that neither exports that variable nor
+  uses the task working directory as its cwd produces no time series; the
+  aggregate path is unaffected.
+- Sampling sums the wrapper's **process group**, so a process that detaches into
+  its own group (a daemon, some batch submitters) is not counted.
 
 ---
 

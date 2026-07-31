@@ -15,14 +15,108 @@ Results are written to a file in the task working directory; the plugin reads
 them back over the target channel with ``get_file``.
 """
 
+import os
 import re
 import shlex
 
 RUSAGE_FILE = ".horus_resource.txt"
 GPU_FILE = ".horus_gpu.csv"
 
+#: Time-series sample log. Written into the task's *side-artifacts* directory
+#: (not the working dir) so the runtime collects and uploads it as a side
+#: product on its own, with no extra transfer step.
+SAMPLES_FILE = "resource-usage.csv"
+
+#: Column header of :data:`SAMPLES_FILE`, written once per task.
+SAMPLES_HEADER = "epoch,rss_kb,cpu_s,gpu_mem_mb,gpu_util_pct"
+
+#: Seconds between samples. Read from the environment of the process building
+#: the command (the orchestrator), not of the target host.
+SAMPLE_INTERVAL_ENV = "HORUS_RESOURCE_SAMPLE_INTERVAL"
+DEFAULT_SAMPLE_INTERVAL = 1.0
+
+#: Sampling floor. Timestamps come from ``date +%s``, which has one-second
+#: resolution; sampling faster than that would produce rows sharing a
+#: timestamp, and the CPU delta between them would divide by zero. There is no
+#: portable sub-second clock in POSIX ``sh``, so the floor is the honest limit.
+MIN_SAMPLE_INTERVAL = 1.0
+
+#: Set by the shell executor; the fallback matches ``BaseTask
+#: .side_artifacts_dir`` for executors that do not export it.
+SIDE_ARTIFACTS_DIR_ENV = "HORUS_SIDE_ARTIFACTS_DIR"
+SIDE_ARTIFACTS_DIRNAME = "side-artifacts"
+
 # nvidia-smi CSV columns: index, memory.used, utilization.gpu
 _GPU_COLS = 3
+
+# Samples CSV column indices.
+_S_EPOCH, _S_RSS, _S_CPU, _S_GPU_MEM, _S_GPU_UTIL = range(5)
+
+_PCT = 100.0
+
+
+def sample_interval() -> float:
+    """
+    Sampling period in seconds, from :data:`SAMPLE_INTERVAL_ENV`.
+
+    Falls back to the default on anything unparseable, and never goes below
+    :data:`MIN_SAMPLE_INTERVAL`, so neither a typo nor an over-eager setting
+    can wedge the sampler in a busy loop.
+    """
+    try:
+        value = float(os.environ.get(SAMPLE_INTERVAL_ENV, ""))
+    except ValueError:
+        return DEFAULT_SAMPLE_INTERVAL
+    return max(MIN_SAMPLE_INTERVAL, value)
+
+
+def _sampler_script(default_dir: str, interval: float) -> str:
+    """
+    Build the POSIX ``sh`` fragment that samples the task's process group.
+
+    Every process spawned by the task inherits the wrapper shell's process
+    group (a non-interactive shell has no job control), so summing ``ps`` rows
+    whose pgid matches captures the task *and* its children.
+
+    ``ps`` reports **cumulative** CPU time, not an instantaneous percentage:
+    ``-o pcpu`` is a lifetime average, which would flatten exactly the spikes
+    these charts exist to show. So the sample log carries raw cumulative
+    seconds and :func:`parse_samples` differentiates them.
+    """
+    quoted_default = shlex.quote(default_dir)
+    # `${VAR:-...}` with an embedded quoted default is easy to get subtly
+    # wrong; a plain emptiness test is the same length and obviously correct.
+    return (
+        f"sd=${{{SIDE_ARTIFACTS_DIR_ENV}:-}}; "
+        f'[ -n "$sd" ] || sd={quoted_default}; '
+        'mkdir -p "$sd" 2>/dev/null; '
+        f'samples="$sd/{SAMPLES_FILE}"; '
+        '[ -f "$samples" ] || '
+        f"printf '{SAMPLES_HEADER}\\n' > \"$samples\" 2>/dev/null; "
+        'pg=$(ps -o pgid= -p $$ 2>/dev/null | tr -d " "); '
+        "hasgpu=; command -v nvidia-smi >/dev/null 2>&1 && hasgpu=1; "
+        'if [ -n "$pg" ]; then ( while :; do '
+        'g=; if [ -n "$hasgpu" ]; then '
+        "g=$(nvidia-smi --query-gpu=memory.used,utilization.gpu "
+        "--format=csv,noheader,nounits 2>/dev/null | "
+        "awk -F, '{m+=$1; if ($2>u) u=$2} "
+        'END {if (NR) printf "%d,%d", m, u}\'); fi; '
+        "ps -eo pgid=,rss=,time= 2>/dev/null | "
+        'awk -v pg="$pg" -v ts="$(date +%s)" -v g="$g" \''
+        "$1 == pg {"
+        # ps prints cpu time as [dd-]hh:mm:ss; the day part is dash-separated
+        # and worth handling, or any task over 24h reports nonsense.
+        ' split($3, d, "-");'
+        ' if (d[2] != "") { day = d[1]; hms = d[2] }'
+        " else { day = 0; hms = d[1] };"
+        ' n = split(hms, t, ":"); s = 0;'
+        " for (i = 1; i <= n; i++) s = s * 60 + t[i];"
+        " r += $2; c += s + day * 86400 }"
+        ' END {if (g == "") g = ",";'
+        ' printf "%s,%d,%.2f,%s\\n", ts, r, c, g}\'; '
+        f"sleep {interval}; "
+        'done ) >> "$samples" 2>/dev/null & samppid=$!; fi; '
+    )
 
 
 def wrap_command(cmd: str, cwd: str | None) -> str:
@@ -34,22 +128,28 @@ def wrap_command(cmd: str, cwd: str | None) -> str:
 
     The returned string is a POSIX ``sh`` script that picks the best available
     timer at runtime and always runs the task's command, so instrumentation
-    never breaks a task. GPU sampling is best-effort via ``nvidia-smi``.
+    never breaks a task. Sampling and GPU metrics are best-effort: every part
+    is guarded and its failure is silent.
     """
     if cwd is None:
         return cmd
 
-    rusage = shlex.quote(f"{cwd.rstrip('/')}/{RUSAGE_FILE}")
-    gpu = shlex.quote(f"{cwd.rstrip('/')}/{GPU_FILE}")
+    base = cwd.rstrip("/")
+    rusage = shlex.quote(f"{base}/{RUSAGE_FILE}")
+    gpu = shlex.quote(f"{base}/{GPU_FILE}")
     inner = shlex.quote(cmd)
+    sampler = _sampler_script(
+        f"{base}/{SIDE_ARTIFACTS_DIRNAME}", sample_interval()
+    )
     # BSD `time -l` has no `-o`, so it writes its report to fd 2. We route the
     # command's own stderr to fd 4 (the real stderr) first, leaving fd 2 for
     # the report only — keeping the two streams from mixing.
     bsd_inner = shlex.quote(f"exec 2>&4; {cmd}")
 
     return (
-        "smipid=; "
-        "if command -v nvidia-smi >/dev/null 2>&1; then "
+        "smipid=; samppid=; "
+        + sampler
+        + "if command -v nvidia-smi >/dev/null 2>&1; then "
         "nvidia-smi --query-gpu=index,memory.used,utilization.gpu "
         f"--format=csv,noheader,nounits -l 1 > {gpu} 2>/dev/null & smipid=$!; "
         "fi; "
@@ -62,6 +162,7 @@ def wrap_command(cmd: str, cwd: str | None) -> str:
         f"{{ /usr/bin/time -l sh -c {bsd_inner}; }} 4>&2 2>{rusage}; rc=$?; "
         f"else sh -c {inner}; rc=$?; fi; "
         '[ -n "$smipid" ] && kill "$smipid" 2>/dev/null; '
+        '[ -n "$samppid" ] && kill "$samppid" 2>/dev/null; '
         "exit $rc"
     )
 
@@ -170,6 +271,60 @@ def _fill_cpu_pct(metrics: dict[str, float]) -> None:
     if "cpu_pct" not in metrics and wall > 0:
         cpu = metrics.get("user_s", 0.0) + metrics.get("system_s", 0.0)
         metrics["cpu_pct"] = cpu / wall * 100
+
+
+def parse_samples(text: str) -> list[dict[str, float]]:
+    """
+    Parse a :data:`SAMPLES_FILE` log into a time series.
+
+    Each row gains a ``cpu_pct`` derived from the change in cumulative CPU
+    seconds over the change in wall time, which is what makes the chart show
+    real spikes rather than a lifetime average. The first row has no
+    predecessor, so its ``cpu_pct`` is 0.
+
+    Tolerant in the same spirit as :func:`parse_rusage`: the header, partial
+    trailing lines (the file is read while it is being written) and malformed
+    rows are skipped, and it never raises.
+    """
+    rows: list[dict[str, float]] = []
+    prev: tuple[float, float] | None = None
+
+    for line in text.splitlines():
+        cols = [c.strip() for c in line.split(",")]
+        if len(cols) <= _S_CPU:
+            continue
+        try:
+            epoch = float(cols[_S_EPOCH])
+            rss_kb = float(cols[_S_RSS])
+            cpu_s = float(cols[_S_CPU])
+        except ValueError:
+            continue  # header row, or a line torn mid-write
+
+        row = {"t": epoch, "rss_kb": rss_kb, "cpu_s": cpu_s, "cpu_pct": 0.0}
+        if prev is not None and epoch > prev[0]:
+            row["cpu_pct"] = max(
+                0.0, (cpu_s - prev[1]) / (epoch - prev[0]) * _PCT
+            )
+        _add_gpu_columns(cols, row)
+
+        prev = (epoch, cpu_s)
+        rows.append(row)
+
+    return rows
+
+
+def _add_gpu_columns(cols: list[str], row: dict[str, float]) -> None:
+    """Record the optional GPU columns of a sample row, when present."""
+    for key, index in (
+        ("gpu_mem_mb", _S_GPU_MEM),
+        ("gpu_util_pct", _S_GPU_UTIL),
+    ):
+        if len(cols) <= index or not cols[index]:
+            continue
+        try:
+            row[key] = float(cols[index])
+        except ValueError:
+            pass
 
 
 def parse_gpu(csv: str) -> dict[str, float] | None:
