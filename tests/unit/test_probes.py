@@ -11,9 +11,11 @@ from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
+from horus_builtin.executor.python_exec import PythonExecExecutor
 from horus_builtin.executor.shell import ShellExecutor
 from horus_builtin.runtime.command import CommandRuntime
 from horus_builtin.runtime.python import PythonFunctionRuntime
+from horus_builtin.runtime.python_string import PythonCodeStringRuntime
 from horus_builtin.target.local import LocalTarget
 from horus_builtin.task.function import FunctionTask
 from horus_builtin.task.horus_task import HorusTask
@@ -518,3 +520,49 @@ class TestSampleFormat:
         """
         parsed = parse_samples("epoch,rss_kb,cpu_s\n1,10,0.5\n")
         assert parsed[0]["attribution"] == ATTR_EXACT
+
+
+@pytest.mark.unit
+class TestInProcessProbeSamplesBlockedLoop:
+    """
+    The in-process probe must keep sampling while the event loop is blocked.
+
+    Both in-process executors call user code *synchronously*, so the loop is
+    unavailable for the whole task. A probe that waits on `asyncio.sleep` here
+    wakes up only after the task is over and reports one sample of zero growth
+    — an "estimated 0 MB" that reads like a measurement and is worse than
+    reporting nothing at all. This is a regression test for that.
+    """
+
+    @pytest.mark.asyncio
+    async def test_series_survives_a_blocked_event_loop(
+        self, horus_context: HorusContext, tmp_path: Path
+    ) -> None:
+        """
+        A task that blocks the loop for a few seconds still gets a series.
+        """
+        del horus_context  # fixture is required for the bus, not read here
+        task = HorusTask(
+            id="blocking",
+            name="blocking",
+            executor=PythonExecExecutor(),
+            runtime=PythonCodeStringRuntime(
+                code=(
+                    "import time\n"
+                    "block = bytearray(64 * 1024 * 1024)\n"
+                    "start = time.time()\n"
+                    "while time.time() - start < 2:\n"
+                    "    pass\n"
+                )
+            ),
+            target=LocalTarget(working_directory=str(tmp_path)),
+        )
+        await task.run()
+
+        csv = Path(task.side_artifacts_dir) / SAMPLES_FILE
+        rows = parse_samples(csv.read_text())
+        # More than the one taken at start: the thread kept working.
+        assert len(rows) > 1, f"loop-blocked task produced {len(rows)} samples"
+        assert {r["attribution"] for r in rows} == {ATTR_ESTIMATED}
+        # The growth is the task's allocation, not the orchestrator's total.
+        assert max(r["rss_kb"] for r in rows) > 32 * 1024

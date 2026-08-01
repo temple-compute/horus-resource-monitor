@@ -9,6 +9,7 @@ sampler.
 """
 
 import os
+import threading
 import time
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -21,8 +22,15 @@ from horus_runtime.core.resources import (
 from horus_runtime.core.target.base import BaseTarget
 from pydantic import PrivateAttr
 
-from horus_resource_monitor.probe.base import PollingProbe
+from horus_resource_monitor.probe.base import (
+    BaseResourceProbe,
+    PollingProbe,
+)
 from horus_resource_monitor.wrapper import ATTR_ESTIMATED
+
+#: How long to wait for the sampling thread to notice it should stop. It only
+#: ever sits in an Event.wait, so this is generous.
+_THREAD_JOIN_TIMEOUT = 2.0
 
 if TYPE_CHECKING:
     from horus_runtime.core.task.base import BaseTask
@@ -153,6 +161,10 @@ class InProcessProbe(PollingProbe):
 
     _pid: int = PrivateAttr(default=0)
     _baseline: dict[str, Any] | None = PrivateAttr(default=None)
+    _thread: threading.Thread | None = PrivateAttr(default=None)
+    _stop_thread: threading.Event = PrivateAttr(
+        default_factory=threading.Event
+    )
 
     @classmethod
     def supports(cls, scope: ResourceScope, target: BaseTarget) -> bool:
@@ -165,11 +177,30 @@ class InProcessProbe(PollingProbe):
         pid = scope.pid if isinstance(scope, InProcessScope) else None
         self._pid = pid if pid is not None else os.getpid()
         self._baseline = _snapshot(self._pid)
-        await super().start(task, scope)
-        await self.sample_once()
+        # Deliberately not `super().start()`: that would start the async loop,
+        # which cannot run while the task blocks it. See `_run_threaded`.
+        await BaseResourceProbe.start(self, task, scope)
+        self.record(self._sample_now())
+        self._stop_thread = threading.Event()
+        self._thread = threading.Thread(target=self._run_threaded, daemon=True)
+        self._thread.start()
+
+    async def stop(self) -> None:
+        """Ask the sampling thread to finish, and wait briefly for it."""
+        if self._thread is not None:
+            self._stop_thread.set()
+            self._thread.join(timeout=_THREAD_JOIN_TIMEOUT)
+            self._thread = None
+        # Take a final sample so the peak right before the task ended is not
+        # lost between the last tick and here.
+        self.record(self._sample_now())
 
     async def _sample(self) -> dict[str, Any] | None:
         """Growth since the baseline, never negative."""
+        return self._sample_now()
+
+    def _sample_now(self) -> dict[str, Any] | None:
+        """Growth since the baseline, never negative. Safe off the loop."""
         row = _snapshot(self._pid)
         if row is None or self._baseline is None:
             return row
@@ -177,3 +208,26 @@ class InProcessProbe(PollingProbe):
             if key != "t" and key in row:
                 row[key] = max(0.0, row[key] - base)
         return row
+
+    def _run_threaded(self) -> None:
+        """
+        Sample from a thread until told to stop.
+
+        The one probe that cannot use the async loop: the work it measures runs
+        *in this process*, and both in-process executors call user code
+        synchronously, so the event loop is blocked for the entire task. An
+        `asyncio.sleep` here would not resume until the task was already over,
+        which yielded exactly one sample of zero growth — an "estimated 0 MB"
+        that reads as a measurement and is worse than saying nothing.
+
+        `psutil` and `list.append` are both fine off the loop, so a plain
+        daemon thread is the whole fix.
+        """
+        started = time.monotonic()
+        while not self._stop_thread.wait(
+            self.interval(time.monotonic() - started)
+        ):
+            try:
+                self.record(self._sample_now())
+            except Exception:  # pragma: no cover - defensive
+                return
