@@ -16,11 +16,12 @@ from horus_builtin.task.horus_task import HorusTask
 from horus_runtime.context import HorusContext
 from horus_runtime.event.base import BaseEvent
 from horus_runtime.event.subscriber import BaseEventSubscriber
-from horus_runtime.middleware.target_command import TargetCommandMiddleware
-from horus_runtime.middleware.task import (
-    TaskMiddleware,
-    TaskMiddlewareContext,
+from horus_runtime.middleware.executor import (
+    ExecutorMiddleware,
+    ExecutorMiddlewareContext,
 )
+from horus_runtime.middleware.target_command import TargetCommandMiddleware
+from horus_runtime.middleware.task import TaskMiddleware
 
 from horus_resource_monitor.event.resource_event import (
     TaskResourceEvent,
@@ -29,10 +30,13 @@ from horus_resource_monitor.event.resource_event import (
 from horus_resource_monitor.middleware.command_instrument import (
     ResourceCommandMiddleware,
 )
-from horus_resource_monitor.middleware.task_resources import (
+from horus_resource_monitor.middleware.executor_probe import (
     DEFAULT_STREAM_INTERVAL,
-    TaskResourceMiddleware,
+    ResourceProbeMiddleware,
     stream_interval,
+)
+from horus_resource_monitor.middleware.task_resources import (
+    TaskResourceMiddleware,
 )
 
 
@@ -51,6 +55,13 @@ class TestRegistration:
         TaskResourceMiddleware is in the task registry.
         """
         assert TaskResourceMiddleware in TaskMiddleware.registry
+
+    def test_executor_middleware_registered(self) -> None:
+        """
+        ResourceProbeMiddleware is in the executor registry, which is what
+        makes every executor measurable and not just the ones that shell out.
+        """
+        assert ResourceProbeMiddleware in ExecutorMiddleware.registry
 
 
 CAPTURED: list[TaskResourceEvent] = []
@@ -185,17 +196,19 @@ class TestSampleStreaming:
         """
         del horus_context
         monkeypatch.setenv("HORUS_RESOURCE_STREAM_INTERVAL", "0.1")
-        middleware = TaskResourceMiddleware()
+        middleware = ResourceProbeMiddleware()
+        executor = ShellExecutor()
         task = HorusTask(
             id="stopper",
             name="stopper",
-            executor=ShellExecutor(),
+            executor=executor,
             runtime=CommandRuntime(command="true"),
             target=LocalTarget(working_directory=str(tmp_path)),
         )
-        context = TaskMiddlewareContext(task=task)
+        context = ExecutorMiddlewareContext(executor=executor, task=task)
 
         await middleware.before(context)
         assert middleware._poller is not None
         await middleware.after(context)
         assert middleware._poller is None
+        assert middleware._probe is None
