@@ -10,7 +10,6 @@ from horus_resource_monitor.probe.base import (
     PollingProbe,
     select_probe,
 )
-from horus_resource_monitor.probe.container import ContainerProbe
 from horus_resource_monitor.probe.psutil_probes import (
     InProcessProbe,
     ProcessTreeProbe,
@@ -19,7 +18,6 @@ from horus_resource_monitor.probe.shell import ShellSamplerProbe
 
 __all__ = [
     "BaseResourceProbe",
-    "ContainerProbe",
     "InProcessProbe",
     "PollingProbe",
     "ProcessTreeProbe",

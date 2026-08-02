@@ -9,13 +9,17 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from horus_builtin.executor.python_exec import PythonExecExecutor
 from horus_builtin.executor.shell import ShellExecutor
 from horus_builtin.runtime.command import CommandRuntime
+from horus_builtin.runtime.python_string import PythonCodeStringRuntime
 from horus_builtin.target.local import LocalTarget
 from horus_builtin.task.horus_task import HorusTask
 from horus_runtime.context import HorusContext
+from horus_runtime.core.resources import ResourceScope
 from horus_runtime.event.base import BaseEvent
 from horus_runtime.event.subscriber import BaseEventSubscriber
+from horus_runtime.logging import horus_logger
 from horus_runtime.middleware.executor import (
     ExecutorMiddleware,
     ExecutorMiddlewareContext,
@@ -212,3 +216,84 @@ class TestSampleStreaming:
         await middleware.after(context)
         assert middleware._poller is None
         assert middleware._probe is None
+
+
+@pytest.mark.unit
+class TestUnsupportedScopeWarnings:
+    """A developer/user is told when measurement isn't fully supported."""
+
+    @pytest.mark.asyncio
+    async def test_no_matching_probe_warns(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """
+        An executor whose scope no probe understands runs unmeasured, and
+        that fact is logged at warning level, not swallowed silently.
+        """
+        warnings: list[str] = []
+        monkeypatch.setattr(
+            horus_logger.log,
+            "warning",
+            warnings.append,
+        )
+
+        executor = ShellExecutor()
+
+        async def exotic(*_a: object, **_kw: object) -> ResourceScope:
+            return ResourceScope(kind="quantum_annealer")
+
+        monkeypatch.setattr(ShellExecutor, "resource_scope", exotic)
+        task = HorusTask(
+            id="exotic",
+            name="exotic",
+            executor=executor,
+            runtime=CommandRuntime(command="true"),
+            target=LocalTarget(working_directory=str(tmp_path)),
+        )
+        context = ExecutorMiddlewareContext(executor=executor, task=task)
+
+        middleware = ResourceProbeMiddleware()
+        await middleware.before(context)
+
+        assert middleware._probe is None
+        assert any("quantum_annealer" in w for w in warnings)
+        assert any("shell" in w for w in warnings)
+
+    @pytest.mark.asyncio
+    async def test_estimated_probe_warns(
+        self,
+        horus_context: HorusContext,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """
+        An in-process executor is measured, but only as an estimate — that
+        distinction is surfaced too, not just stamped quietly into the data.
+        """
+        del horus_context
+        warnings: list[str] = []
+        monkeypatch.setattr(
+            horus_logger.log,
+            "warning",
+            warnings.append,
+        )
+
+        executor = PythonExecExecutor()
+        task = HorusTask(
+            id="estimated",
+            name="estimated",
+            executor=executor,
+            runtime=PythonCodeStringRuntime(code="pass"),
+            target=LocalTarget(working_directory=str(tmp_path)),
+        )
+        context = ExecutorMiddlewareContext(executor=executor, task=task)
+
+        middleware = ResourceProbeMiddleware()
+        await middleware.before(context)
+        try:
+            assert any("approximate" in w for w in warnings)
+            assert any("in_process" in w for w in warnings)
+        finally:
+            await middleware.after(context)

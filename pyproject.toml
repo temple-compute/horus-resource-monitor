@@ -9,20 +9,14 @@ classifiers = [
 dependencies = ["horus-runtime>=0.2.0", "psutil~=7.0"]
 dynamic = ["version"]
 
-# TEMPORARY: pinned to the unmerged `feat/resource-scope-interface` branch,
-# which is where `ResourceScope` / `BaseExecutor.resource_scope` live. Repoint
-# at a merged revision (or drop for a released version) before merging.
-[tool.uv.sources]
-horus-runtime = { git = "https://github.com/temple-compute/horus-runtime", rev = "353eb7779d731e11d37488819e59fa978d706a95" }
+[project.entry-points."horus.middleware.executor"]
+resource_probe = "horus_resource_monitor.middleware.executor_probe"
 
 # ================
 # Plugin entry-points
 # ================
 [project.entry-points."horus.middleware.target_command"]
 resource_instrument = "horus_resource_monitor.middleware.command_instrument"
-
-[project.entry-points."horus.middleware.executor"]
-resource_probe = "horus_resource_monitor.middleware.executor_probe"
 
 [project.entry-points."horus.middleware.task"]
 task_resources = "horus_resource_monitor.middleware.task_resources"
@@ -44,8 +38,8 @@ dev = [
   "pytest-asyncio~=1.3.0",
   "pytest-cov~=7.0",
   "ruff~=0.15",
-  "types-psutil~=7.0",
   "types-PyYAML~=6.0",
+  "types-psutil~=7.0",
   "uv-dynamic-versioning>=0.14.0",
 ]
 
@@ -144,6 +138,12 @@ convention = "google"
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+# TEMPORARY: pinned to the unmerged `feat/resource-scope-interface` branch,
+# which is where `ResourceScope` / `BaseExecutor.resource_scope` live. Repoint
+# at a merged revision (or drop for a released version) before merging.
+[tool.uv.sources]
+horus-runtime = { git = "https://github.com/temple-compute/horus-runtime", rev = "353eb7779d731e11d37488819e59fa978d706a95" }
 
 [tool.uv-dynamic-versioning]
 fallback-version = "0.0.1"

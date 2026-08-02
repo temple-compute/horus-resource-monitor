@@ -21,7 +21,6 @@ from horus_builtin.task.function import FunctionTask
 from horus_builtin.task.horus_task import HorusTask
 from horus_runtime.context import HorusContext
 from horus_runtime.core.resources import (
-    ContainerScope,
     InProcessScope,
     ProcessTreeScope,
     ResourceScope,
@@ -32,13 +31,11 @@ from horus_runtime.event.subscriber import BaseEventSubscriber
 from horus_resource_monitor.event.resource_event import TaskResourceSampleEvent
 from horus_resource_monitor.probe import (
     BaseResourceProbe,
-    ContainerProbe,
     InProcessProbe,
     ProcessTreeProbe,
     ShellSamplerProbe,
     select_probe,
 )
-from horus_resource_monitor.probe.container import parse_stats
 from horus_resource_monitor.wrapper import (
     ATTR_ESTIMATED,
     ATTR_EXACT,
@@ -95,7 +92,6 @@ class TestSelection:
             "process_tree",
             "shell_sampler",
             "in_process",
-            "container",
         }
 
     def test_local_process_tree_uses_psutil(self, tmp_path: Path) -> None:
@@ -124,13 +120,6 @@ class TestSelection:
         )
         assert isinstance(probe, InProcessProbe)
         assert probe.attribution == ATTR_ESTIMATED
-
-    def test_container_scope(self, tmp_path: Path) -> None:
-        """Container work is measured by asking the container runtime."""
-        probe = select_probe(
-            ContainerScope(), LocalTarget(working_directory=str(tmp_path))
-        )
-        assert isinstance(probe, ContainerProbe)
 
     def test_unknown_scope_selects_nothing(self, tmp_path: Path) -> None:
         """
@@ -297,90 +286,6 @@ def _raises() -> Any:
         raise FileNotFoundError("nope")
 
     return stub
-
-
-@pytest.mark.unit
-class TestContainerProbe:
-    """Container stats are read from the runtime, or not at all."""
-
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            ("12.5MiB / 7.7GiB 3.14%", (12.5 * 1024, 3.14)),
-            ("1GiB / 2GiB 0.00%", (1024 * 1024, 0.0)),
-            ("", None),
-            ("garbage", None),
-            ("12.5PiB / 1GiB 1%", None),
-            ("MiB / 7.7GiB 3.14%", None),
-        ],
-    )
-    def test_parse_stats(
-        self, text: str, expected: tuple[float, float] | None
-    ) -> None:
-        """Docker's human-readable output is parsed, or refused cleanly."""
-        assert parse_stats(text) == expected
-
-    @pytest.mark.asyncio
-    async def test_samples_the_container(self) -> None:
-        """With an id, each sample is one query to the container runtime."""
-        probe = ContainerProbe()
-        await probe.start(
-            _fake_task(b""), ContainerScope(container_id="deadbeef")
-        )
-        probe._task = _fake_task(b"64MiB / 2GiB 50.00%")
-
-        await probe.sample_once()
-        await probe.stop()
-
-        rows = await probe.drain()
-        assert rows and rows[0]["rss_kb"] == 64 * 1024
-        assert rows[0]["attribution"] == ATTR_EXACT
-
-    @pytest.mark.asyncio
-    async def test_cidfile_is_read_from_the_target(self) -> None:
-        """
-        The id is not known when the probe starts, only once the runtime has
-        written the cidfile.
-        """
-        probe = ContainerProbe()
-        await probe.start(
-            _fake_task(b"cafe1234"), ContainerScope(cidfile="/tmp/cid")
-        )
-        assert await probe._resolve_id() == "cafe1234"
-
-    @pytest.mark.asyncio
-    async def test_no_id_produces_nothing(self) -> None:
-        """
-        An unidentifiable container degrades to no samples, never to an
-        exception that would take the task down with it.
-        """
-        probe = ContainerProbe()
-        await probe.start(_fake_task(b""), ContainerScope())
-        await probe.sample_once()
-        await probe.stop()
-        assert await probe.drain() == []
-
-
-def _fake_task(payload: bytes) -> Any:
-    """A stand-in task whose target answers every read with *payload*."""
-
-    class _Proc:
-        async def communicate(self) -> tuple[bytes, bytes]:
-            return payload, b""
-
-    async def run_command(cmd: str, **kwargs: object) -> _Proc:
-        del cmd, kwargs
-        return _Proc()
-
-    return SimpleNamespace(
-        id="fake",
-        name="fake",
-        side_artifacts_dir="/tmp/side",
-        target=SimpleNamespace(
-            get_file=_returns(payload) if payload else _raises(),
-            run_command=run_command,
-        ),
-    )
 
 
 @pytest.mark.unit

@@ -22,6 +22,7 @@ import os
 from typing import Any
 
 from horus_runtime.context import HorusContext, current_task_id
+from horus_runtime.core.resources import ResourceScope
 from horus_runtime.logging import horus_logger
 from horus_runtime.middleware.executor import (
     ExecutorMiddleware,
@@ -31,7 +32,11 @@ from horus_runtime.middleware.executor import (
 from horus_resource_monitor.event.resource_event import TaskResourceSampleEvent
 from horus_resource_monitor.i18n import tr as _
 from horus_resource_monitor.probe.base import BaseResourceProbe, select_probe
-from horus_resource_monitor.wrapper import SAMPLES_FILE, format_samples
+from horus_resource_monitor.wrapper import (
+    ATTR_EXACT,
+    SAMPLES_FILE,
+    format_samples,
+)
 
 #: Seconds between reads of the running task's samples.
 STREAM_INTERVAL_ENV = "HORUS_RESOURCE_STREAM_INTERVAL"
@@ -102,7 +107,9 @@ class ResourceProbeMiddleware(ExecutorMiddleware):
             scope = await context.executor.resource_scope(context.task)
             probe = select_probe(scope, context.task.target)
             if probe is None:
+                self._warn_unmeasured(context, scope)
                 return
+            self._warn_if_approximate(context, scope, probe)
             await probe.start(context.task, scope)
         except Exception as exc:
             self._warn(context, exc)
@@ -195,4 +202,47 @@ class ResourceProbeMiddleware(ExecutorMiddleware):
         horus_logger.log.debug(
             _("Resource probe failed for task %(task_id)s: %(err)s")
             % {"task_id": context.task.id, "err": exc}
+        )
+
+    def _warn_unmeasured(
+        self, context: ExecutorMiddlewareContext, scope: ResourceScope
+    ) -> None:
+        """Tell the developer/user that this task will run unmeasured."""
+        horus_logger.log.warning(
+            _(
+                "No resource probe supports scope %(scope)s declared by "
+                "executor %(executor)s; task %(task_id)s will run "
+                "unmeasured. This executor may not have dedicated "
+                "resource-monitoring support yet."
+            )
+            % {
+                "scope": scope.kind,
+                "executor": context.executor.kind,
+                "task_id": context.task.id,
+            }
+        )
+
+    def _warn_if_approximate(
+        self,
+        context: ExecutorMiddlewareContext,
+        scope: ResourceScope,
+        probe: BaseResourceProbe,
+    ) -> None:
+        """Tell the developer/user when the measurement is an estimate."""
+        if probe.attribution == ATTR_EXACT:
+            return
+        horus_logger.log.warning(
+            _(
+                "Resource usage for task %(task_id)s (executor "
+                "%(executor)s, scope %(scope)s) is approximate — measured "
+                "via %(probe)s, not exact for this task alone. This "
+                "executor may not have dedicated resource-monitoring "
+                "support yet."
+            )
+            % {
+                "task_id": context.task.id,
+                "executor": context.executor.kind,
+                "scope": scope.kind,
+                "probe": probe.kind,
+            }
         )
