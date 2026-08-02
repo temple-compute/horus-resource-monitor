@@ -11,17 +11,29 @@ live time series while the task runs, and writes a report at the end of a run.
 
 ## How it works
 
-Tasks may run on a local machine or a remote **SSH** host, reachable only
-through the target channel. So instead of sampling from the orchestrator (which
-would measure the wrong machine), the plugin **wraps the task's command** with
-instrumentation that runs *on the host where the task runs*:
+Every task is watched by a **probe**, chosen from the `ResourceScope` its
+executor declares. An executor written after
+this plugin is measured correctly as long as it answers the scope question:
+
+| Scope | Probe | How |
+|---|---|---|
+| `process_tree`, orchestrator-local | `ProcessTreeProbe` | `psutil`, walking the tree from the spawned pid |
+| `process_tree`, anywhere else | `ShellSamplerProbe` | a `ps` sampler injected into the command, read back over the channel |
+| `container` | `ContainerProbe` | `docker stats`, run through the target |
+| `in_process` | `InProcessProbe` | `psutil` on the orchestrator, as a delta over a baseline |
+
+Probes live under the `horus.resource_probe` entry point, so a plugin can
+contribute one for a scope this plugin has never heard of.
+
+Aggregate metrics still come from instrumentation on the host where the task
+runs, so they are right for a remote target too:
 
 - `/usr/bin/time -v` captures peak RSS, wall/user/system time, %CPU and
   filesystem I/O into a file next to the job.
 - A backgrounded `nvidia-smi` logger captures peak GPU memory / utilisation
   (best-effort; skipped when there is no NVIDIA GPU).
 - A backgrounded `ps` sampler writes a **time series** of the task's process
-  group, one row per second, for charting (see below).
+  group, one row per second — only when no local probe is watching the task.
 
 After the task finishes, the plugin reads those files back over the same target
 channel (`get_file`) — so it works identically for local and SSH targets — and
@@ -32,13 +44,14 @@ Three components, wired via entry points:
 
 | Entry point | Class | Role |
 |---|---|---|
-| `horus.middleware.target_command` | `ResourceCommandMiddleware` | Rewrites the command to add instrumentation |
-| `horus.middleware.task` | `TaskResourceMiddleware` | Reads results after the task, emits `TaskResourceEvent` |
+| `horus.middleware.executor` | `ResourceProbeMiddleware` | Runs a probe around **every** executor; writes the time series |
+| `horus.middleware.target_command` | `ResourceCommandMiddleware` | Rewrites the command to add instrumentation; hands the spawned pid to the probe |
+| `horus.middleware.task` | `TaskResourceMiddleware` | Reads aggregate results after the task, emits `TaskResourceEvent` |
 | `horus.subscriber` | `ResourceReportSubscriber` | Renders the summary table + writes the JSON report |
 
-The `horus.middleware.target_command` domain is provided by horus-runtime's
-`TargetCommandMiddleware`, which lets a plugin transform a command for every
-target type transparently — no per-task configuration.
+`ResourceProbeMiddleware` finishes before `BaseExecutor.execute` collects side
+artifacts, so the CSV it writes is picked up and uploaded by the existing
+side-product path with no extra transfer.
 
 ## Report
 
@@ -60,35 +73,47 @@ task's **side-artifacts directory**, so the runtime collects and uploads it as a
 side product with no extra transfer step:
 
 ```
-epoch,rss_kb,cpu_s,gpu_mem_mb,gpu_util_pct
-1785494245,82560,0.13,,
-1785494246,124448,1.17,,
+epoch,rss_kb,cpu_s,gpu_mem_mb,gpu_util_pct,io_read_b,io_write_b,attribution
+1785494245.112,82560,0.13,,,0,4096,exact
+1785494245.213,124448,1.17,,,0,8192,exact
 ```
+
+`attribution` is `exact` when the samples are the task's alone, and `estimated`
+when they are not — an in-process task shares the orchestrator with everything
+else in flight, and says so rather than pretending.
 
 `cpu_s` is *cumulative* CPU seconds for the whole process group, not a
 percentage: `ps -o pcpu` reports a lifetime average, which flattens exactly the
 spikes a chart exists to show. `parse_samples()` differentiates consecutive rows
 into an instantaneous `cpu_pct`.
 
-While the task runs, `TaskResourceMiddleware` re-reads that file over the target
-channel every `HORUS_RESOURCE_STREAM_INTERVAL` seconds (default 5) and emits the
-new rows as a batched `TaskResourceSampleEvent`, so a consumer can chart a task
-live. Sampling period is `HORUS_RESOURCE_SAMPLE_INTERVAL` (default and minimum
-1 second: `date +%s` has no sub-second resolution in POSIX `sh`).
+While the task runs, `ResourceProbeMiddleware` drains the probe every
+`HORUS_RESOURCE_STREAM_INTERVAL` seconds (default 5) and emits the new rows as a
+batched `TaskResourceSampleEvent`, so a consumer can chart a task live.
+
+`psutil`-based probes sample every 0.1 s for the first few seconds and every
+second afterwards, so a task shorter than the sampling period is still measured
+instead of producing an empty series. The shell sampler keeps its one-second
+floor (`HORUS_RESOURCE_SAMPLE_INTERVAL`): `date +%s` has no sub-second
+resolution in POSIX `sh`.
 
 ## Limitations
 
 - Aggregate RAM/CPU/IO come from GNU `time -v` or BSD `time -l`; on a host with
   neither, the task still runs and the report shows **wall time only**.
 - GPU metrics are NVIDIA-only (`nvidia-smi`).
-- Only commands dispatched through `target.run_command` (e.g. the shell
-  executor) are instrumented.
-- The sampler writes to `$HORUS_SIDE_ARTIFACTS_DIR`, falling back to
+- Aggregate metrics (the report table) still come from `time`, so they cover
+  only executors that dispatch through `target.run_command`. The **time series**
+  covers every executor.
+- `ContainerProbe` reports memory and %CPU only, and needs a `docker`-compatible
+  CLI on the target.
+- The shell sampler writes to `$HORUS_SIDE_ARTIFACTS_DIR`, falling back to
   `<cwd>/side-artifacts`. An executor that neither exports that variable nor
   uses the task working directory as its cwd produces no time series; the
   aggregate path is unaffected.
-- Sampling sums the wrapper's **process group**, so a process that detaches into
-  its own group (a daemon, some batch submitters) is not counted.
+- The shell sampler sums the wrapper's **process group**, so a process that
+  detaches into its own group (a daemon, some batch submitters) is not counted.
+  `ProcessTreeProbe` walks parent/child links instead and is unaffected.
 
 ---
 
