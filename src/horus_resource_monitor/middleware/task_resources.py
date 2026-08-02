@@ -7,6 +7,10 @@ Runs as ``horus.middleware.task`` middleware. After a task finishes, its
 instrumentation result files exist on the target host; this reads them back
 over the target channel (so it works for local *and* remote SSH targets),
 parses them, and emits a :class:`TaskResourceEvent`.
+
+The time *series* is not read here: a probe produces it live (see
+:mod:`.executor_probe`), which is the only way to get one out of an executor
+that never writes a file.
 """
 
 import time
@@ -26,7 +30,11 @@ from horus_resource_monitor.wrapper import (
 
 class TaskResourceMiddleware(TaskMiddleware):
     """
-    Collect a task's resource usage and emit it as an event.
+    Emit a task's aggregate resource metrics when it ends.
+
+    A fresh instance is created per task (``AutoMiddleware
+    .call_with_middleware`` instantiates the registry per context), so the
+    timer state below is per-task and needs no keying.
     """
 
     _start: float = 0.0

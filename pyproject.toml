@@ -6,8 +6,11 @@ license = "MIT"
 classifiers = [
   "Programming Language :: Python :: 3",
 ]
-dependencies = ["horus-runtime>=0.2.0"]
+dependencies = ["horus-runtime>=0.3.0", "psutil~=7.0"]
 dynamic = ["version"]
+
+[project.entry-points."horus.middleware.executor"]
+resource_probe = "horus_resource_monitor.middleware.executor_probe"
 
 # ================
 # Plugin entry-points
@@ -17,6 +20,9 @@ resource_instrument = "horus_resource_monitor.middleware.command_instrument"
 
 [project.entry-points."horus.middleware.task"]
 task_resources = "horus_resource_monitor.middleware.task_resources"
+
+[project.entry-points."horus.resource_probe"]
+builtin_probes = "horus_resource_monitor.probe"
 
 [project.entry-points."horus.subscriber"]
 resource_report = "horus_resource_monitor.event.report_subscriber"
@@ -33,6 +39,7 @@ dev = [
   "pytest-cov~=7.0",
   "ruff~=0.15",
   "types-PyYAML~=6.0",
+  "types-psutil~=7.0",
   "uv-dynamic-versioning>=0.14.0",
 ]
 

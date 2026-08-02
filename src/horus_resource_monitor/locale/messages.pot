@@ -1,13 +1,15 @@
-# Translations template for my_plugin.
-# Copyright (C) 2026 YOUR_ORGANIZATION_NAME
-# This file is distributed under the same license as the my_plugin project.
+# Translations template for horus-resource-monitor.
+# Copyright (C) 2026 Temple Compute
+# This file is distributed under the same license as the
+# horus-resource-monitor project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: my_plugin VERSION\n"
+"Project-Id-Version: horus-resource-monitor VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-04-12 00:00+0000\n"
+"POT-Creation-Date: 2026-08-01 10:27+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,6 +18,40 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/my_plugin/task/custom_task.py
-msgid "CustomTask._run() is not implemented yet."
+#: src/horus_resource_monitor/middleware/executor_probe.py:170
+#, python-format
+msgid "Could not emit resource samples for %(task_id)s: %(err)s"
 msgstr ""
+
+#: src/horus_resource_monitor/middleware/executor_probe.py:196
+#, python-format
+msgid "Resource probe failed for task %(task_id)s: %(err)s"
+msgstr ""
+
+#: src/horus_resource_monitor/middleware/task_resources.py:104
+#, python-format
+msgid ""
+"Task %(task_name)s used %(rss).1f MB peak RAM, %(cpu).0f%% CPU over "
+"%(wall).2fs."
+msgstr ""
+
+#: src/horus_resource_monitor/probe/base.py:183
+#, python-format
+msgid "Resource probe %(kind)s failed to sample: %(err)s"
+msgstr ""
+
+#: src/horus_resource_monitor/probe/base.py:231
+#, python-format
+msgid "No resource probe supports scope %(kind)s"
+msgstr ""
+
+#: src/horus_resource_monitor/probe/base.py:246
+#, python-format
+msgid "Resource probe %(cls)s failed to answer supports(): %(err)s"
+msgstr ""
+
+#: src/horus_resource_monitor/probe/container.py:160
+#, python-format
+msgid "No container id for task %(task)s; nothing was measured"
+msgstr ""
+
