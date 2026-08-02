@@ -143,7 +143,7 @@ indent-style = "space"
 # which is where `ResourceScope` / `BaseExecutor.resource_scope` live. Repoint
 # at a merged revision (or drop for a released version) before merging.
 [tool.uv.sources]
-horus-runtime = { git = "https://github.com/temple-compute/horus-runtime", rev = "353eb7779d731e11d37488819e59fa978d706a95" }
+horus-runtime = { git = "https://github.com/temple-compute/horus-runtime", rev = "76fa77bd8daeecead8a9bdd3d4fdaf5b21a0b0f0" }
 
 [tool.uv-dynamic-versioning]
 fallback-version = "0.0.1"
