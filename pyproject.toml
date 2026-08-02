@@ -6,7 +6,7 @@ license = "MIT"
 classifiers = [
   "Programming Language :: Python :: 3",
 ]
-dependencies = ["horus-runtime>=0.2.0", "psutil~=7.0"]
+dependencies = ["horus-runtime>=0.3.0", "psutil~=7.0"]
 dynamic = ["version"]
 
 [project.entry-points."horus.middleware.executor"]
@@ -138,12 +138,6 @@ convention = "google"
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
-
-# TEMPORARY: pinned to the unmerged `feat/resource-scope-interface` branch,
-# which is where `ResourceScope` / `BaseExecutor.resource_scope` live. Repoint
-# at a merged revision (or drop for a released version) before merging.
-[tool.uv.sources]
-horus-runtime = { git = "https://github.com/temple-compute/horus-runtime", rev = "76fa77bd8daeecead8a9bdd3d4fdaf5b21a0b0f0" }
 
 [tool.uv-dynamic-versioning]
 fallback-version = "0.0.1"

@@ -3,21 +3,7 @@
 """
 Command-injection half of the resource monitor.
 
-Registered under the ``horus.middleware.target_command`` entry point. Two jobs,
-both of which need the command itself and so cannot live in the executor
-middleware:
-
-- wrap the command with on-host ``time``/``nvidia-smi`` instrumentation, plus
-  the shell sampler when the probe watching this task is the one that reads
-  its log back (a remote target the orchestrator cannot see into);
-- hand the pid of the spawned process to that probe. The process is created
-  inside ``_execute``, where the executor middleware never sees it, so it is
-  caught here on the way out and correlated through the runtime's
-  ``running_task`` context.
-
-It does **not** read the results here: a detached ``run_command`` returns
-before the job finishes, so the result files are read later by
-:mod:`.task_resources` once the task has completed.
+Registered under the ``horus.middleware.target_command`` entry point.
 """
 
 from collections.abc import Awaitable, Callable

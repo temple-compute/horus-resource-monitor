@@ -12,7 +12,7 @@ live time series while the task runs, and writes a report at the end of a run.
 ## How it works
 
 Every task is watched by a **probe**, chosen from the `ResourceScope` its
-executor declares — never from the executor's type. An executor written after
+executor declares. An executor written after
 this plugin is measured correctly as long as it answers the scope question:
 
 | Scope | Probe | How |

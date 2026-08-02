@@ -2,18 +2,6 @@
 # Licensed under the MIT License. See LICENSE for details.
 """
 Probe lifecycle: start a probe around *every* executor, whatever it is.
-
-Registered under ``horus.middleware.executor``, so it wraps ``_execute`` for
-every executor without exception — which is the point. Instrumenting by
-rewriting the command string only ever saw executors that call
-``target.run_command``, silently missing containers (the workload reparents
-under the container daemon) and in-process executors (no process is spawned at
-all). Asking the executor where its work lives instead covers all three, and
-covers executors that do not exist yet.
-
-It also finishes before ``BaseExecutor.execute`` collects side artifacts, so
-the sample log written here is picked up and uploaded by the existing
-side-product path with no extra transfer.
 """
 
 import asyncio
@@ -42,11 +30,7 @@ from horus_resource_monitor.wrapper import (
 STREAM_INTERVAL_ENV = "HORUS_RESOURCE_STREAM_INTERVAL"
 DEFAULT_STREAM_INTERVAL = 5.0
 
-#: Probe of each task currently in flight, keyed by task id. A module-level
-#: map rather than middleware state because the other half of the lifecycle —
-#: the pid of the spawned process — is discovered in a different middleware
-#: chain entirely (see :mod:`.command_instrument`), which can only correlate
-#: through the runtime's ``running_task`` context.
+#: Probe of each task currently in flight, keyed by task id.
 _ACTIVE: dict[str, BaseResourceProbe] = {}
 
 
