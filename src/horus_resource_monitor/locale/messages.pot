@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: horus-resource-monitor VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-08-01 10:27+0200\n"
+"POT-Creation-Date: 2026-10-24 10:49+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,14 +18,41 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/horus_resource_monitor/middleware/executor_probe.py:170
+#: src/horus_resource_monitor/middleware/executor_probe.py:251
+#, python-format
+msgid "Task %(task_name)s on %(host)s: %(summary)s"
+msgstr ""
+
+#: src/horus_resource_monitor/middleware/executor_probe.py:261
+#, python-format
+msgid "Could not emit host info for %(task_id)s: %(err)s"
+msgstr ""
+
+#: src/horus_resource_monitor/middleware/executor_probe.py:283
 #, python-format
 msgid "Could not emit resource samples for %(task_id)s: %(err)s"
 msgstr ""
 
-#: src/horus_resource_monitor/middleware/executor_probe.py:196
+#: src/horus_resource_monitor/middleware/executor_probe.py:309
 #, python-format
 msgid "Resource probe failed for task %(task_id)s: %(err)s"
+msgstr ""
+
+#: src/horus_resource_monitor/middleware/executor_probe.py:319
+#, python-format
+msgid ""
+"No resource probe supports scope %(scope)s declared by executor "
+"%(executor)s; task %(task_id)s will run unmeasured. This executor may not"
+" have dedicated resource-monitoring support yet."
+msgstr ""
+
+#: src/horus_resource_monitor/middleware/executor_probe.py:342
+#, python-format
+msgid ""
+"Resource usage for task %(task_id)s (executor %(executor)s, scope "
+"%(scope)s) is approximate — measured via %(probe)s, not exact for this "
+"task alone. This executor may not have dedicated resource-monitoring "
+"support yet."
 msgstr ""
 
 #: src/horus_resource_monitor/middleware/task_resources.py:104
@@ -48,10 +75,5 @@ msgstr ""
 #: src/horus_resource_monitor/probe/base.py:246
 #, python-format
 msgid "Resource probe %(cls)s failed to answer supports(): %(err)s"
-msgstr ""
-
-#: src/horus_resource_monitor/probe/container.py:160
-#, python-format
-msgid "No container id for task %(task)s; nothing was measured"
 msgstr ""
 

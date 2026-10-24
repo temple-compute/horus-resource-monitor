@@ -26,6 +26,24 @@ class TaskResourceEvent(BaseEvent):
     task_name: str
 
 
+class TaskHostEvent(BaseEvent):
+    """
+    Emitted once per task attempt, as soon as it has a machine: what that
+    machine is, and how much of it the task was given.
+
+    ``data`` is :func:`~horus_resource_monitor.host.parse_host_info`'s dict;
+    every key is optional: ``hostname``, ``os``, ``arch``, ``cpu_model``,
+    ``cpus_host``, ``cpus_allocated``, ``mem_total_mb``, ``mem_limit_mb``,
+    ``disk_free_mb``, ``gpus`` (``index``, ``name``, ``memory_mb``,
+    ``uuid``), ``gpu_driver`` and ``slurm``.
+    """
+
+    event_type: str = "task_host_event"
+
+    task_id: str | None = None
+    task_name: str
+
+
 class TaskResourceSampleEvent(BaseEvent):
     """
     Emitted repeatedly *while* a task runs, with a batch of new samples.

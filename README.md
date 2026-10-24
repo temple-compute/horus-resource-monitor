@@ -97,11 +97,31 @@ instead of producing an empty series. The shell sampler keeps its one-second
 floor (`HORUS_RESOURCE_SAMPLE_INTERVAL`): `date +%s` has no sub-second
 resolution in POSIX `sh`.
 
+## Machine
+
+Once per task attempt, as soon as the task has a machine, a `TaskHostEvent`
+(`task_host_event`) reports what that machine is and how much of it the task
+was given: host name, OS, CPU model, CPUs on the host and allocated (affinity
+mask and cgroup quota), RAM and the tightest cgroup memory limit, free disk in
+the working directory, the NVIDIA GPUs named by `CUDA_VISIBLE_DEVICES`, and
+the Slurm job when there is one.
+
+- On the orchestrator's own machine (and for in-process work) the snapshot is
+  taken before the task starts.
+- On a remote target the wrapped command takes it on the host as its first
+  step, into `.horus_host.txt` in the working directory, and it is reported on
+  the next poll (`HORUS_RESOURCE_STREAM_INTERVAL`). On Slurm that is when the
+  job leaves the queue and starts on its compute node.
+
 ## Limitations
 
 - Aggregate RAM/CPU/IO come from GNU `time -v` or BSD `time -l`; on a host with
   neither, the task still runs and the report shows **wall time only**.
-- GPU metrics are NVIDIA-only (`nvidia-smi`).
+- GPU metrics and the machine's GPU list are NVIDIA-only (`nvidia-smi`).
+- The machine snapshot on a remote target comes from the wrapped command, so an
+  executor that does not dispatch through `target.run_command` reports no
+  machine. cgroup v1 limits are read at the hierarchy root only (where a
+  container sees its own).
 - Aggregate metrics (the report table) still come from `time`, so they cover
   only executors that dispatch through `target.run_command`. The **time series**
   covers every executor.

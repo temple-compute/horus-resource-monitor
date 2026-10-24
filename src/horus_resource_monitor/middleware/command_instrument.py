@@ -17,6 +17,7 @@ from horus_runtime.middleware.target_command import (
 from horus_resource_monitor.middleware.executor_probe import (
     active_probe,
     attach_pid,
+    host_token,
 )
 from horus_resource_monitor.wrapper import wrap_command
 
@@ -42,6 +43,7 @@ class ResourceCommandMiddleware(TargetCommandMiddleware):
             # Injected only when nothing local is watching this task: two
             # samplers appending to one log would interleave their rows.
             sampler=probe is None or probe.writes_own_log,
+            host_token=host_token(),
         )
         result = await call_next()
         if isinstance(result, ChannelProcess):
