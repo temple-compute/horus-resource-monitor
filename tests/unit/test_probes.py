@@ -454,7 +454,8 @@ class TestInProcessProbeSamplesBlockedLoop:
             runtime=PythonCodeStringRuntime(
                 code=(
                     "import time\n"
-                    "block = bytearray(64 * 1024 * 1024)\n"
+                    # Written bytes: calloc zero pages never reach RSS.
+                    'block = b"x" * (64 * 1024 * 1024)\n'
                     "start = time.time()\n"
                     "while time.time() - start < 2:\n"
                     "    pass\n"
