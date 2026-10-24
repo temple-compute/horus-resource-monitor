@@ -21,6 +21,8 @@ import shlex
 from collections.abc import Iterable
 from typing import Any
 
+from horus_resource_monitor.host import host_file_command
+
 RUSAGE_FILE = ".horus_resource.txt"
 GPU_FILE = ".horus_gpu.csv"
 
@@ -152,7 +154,13 @@ def _sampler_script(default_dir: str, interval: float) -> str:
     )
 
 
-def wrap_command(cmd: str, cwd: str | None, *, sampler: bool = True) -> str:
+def wrap_command(
+    cmd: str,
+    cwd: str | None,
+    *,
+    sampler: bool = True,
+    host_token: str | None = None,
+) -> str:
     """
     Wrap *cmd* with resource instrumentation, writing results under *cwd*.
 
@@ -167,6 +175,9 @@ def wrap_command(cmd: str, cwd: str | None, *, sampler: bool = True) -> str:
     Set *sampler* to ``False`` when a probe on the orchestrator already samples
     this task: two writers appending to the same sample log would interleave
     their rows.
+
+    With a *host_token*, the first thing the script does is write the host
+    snapshot (see :mod:`horus_resource_monitor.host`), stamped with it.
     """
     if cwd is None:
         return cmd
@@ -185,8 +196,10 @@ def wrap_command(cmd: str, cwd: str | None, *, sampler: bool = True) -> str:
     # the report only — keeping the two streams from mixing.
     bsd_inner = shlex.quote(f"exec 2>&4; {cmd}")
 
+    host = host_file_command(base, host_token) if host_token else ""
     return (
-        "smipid=; samppid=; "
+        host
+        + "smipid=; samppid=; "
         + sampler_script
         + "if command -v nvidia-smi >/dev/null 2>&1; then "
         "nvidia-smi --query-gpu=index,memory.used,utilization.gpu "

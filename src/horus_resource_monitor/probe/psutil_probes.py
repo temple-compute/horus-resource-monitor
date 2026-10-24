@@ -43,16 +43,17 @@ _KB = 1024
 _GONE = (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess)
 
 
-def _snapshot(pid: int) -> dict[str, Any] | None:
+def _snapshot(pid: int, tree: bool = True) -> dict[str, Any] | None:
     """
     Totals for the process tree rooted at *pid*, or ``None`` if it is gone.
 
     Descendants are included because a task's work is rarely the process we
-    spawned: that one is usually a shell that forks the real thing.
+    spawned: that one is usually a shell that forks the real thing. With
+    *tree* off only *pid* itself is read.
     """
     try:
         root = psutil.Process(pid)
-        procs = [root, *root.children(recursive=True)]
+        procs = [root, *(root.children(recursive=True) if tree else [])]
     except _GONE:
         return None
 
@@ -176,7 +177,7 @@ class InProcessProbe(PollingProbe):
         """Record the baseline, then sample at once: never an empty series."""
         pid = scope.pid if isinstance(scope, InProcessScope) else None
         self._pid = pid if pid is not None else os.getpid()
-        self._baseline = _snapshot(self._pid)
+        self._baseline = _snapshot(self._pid, tree=False)
         # Deliberately not `super().start()`: that would start the async loop,
         # which cannot run while the task blocks it. See `_run_threaded`.
         await BaseResourceProbe.start(self, task, scope)
@@ -201,7 +202,10 @@ class InProcessProbe(PollingProbe):
 
     def _sample_now(self) -> dict[str, Any] | None:
         """Growth since the baseline, never negative. Safe off the loop."""
-        row = _snapshot(self._pid)
+        # Not the tree: the orchestrator's children are other tasks, measured
+        # by their own probes, and walking every /proc entry while the task
+        # holds the GIL stalls this thread for seconds per sample.
+        row = _snapshot(self._pid, tree=False)
         if row is None or self._baseline is None:
             return row
         for key, base in self._baseline.items():
