@@ -19,7 +19,7 @@ SOURCE_DIR = src/horus_resource_monitor
 PROJECT_NAME = horus-resource-monitor
 ORGANIZATION = Temple Compute
 
-.PHONY: test lint format type-check clean help ruff-check ruff-format-check mypy-check babel-update babel-check babel-add babel-extract
+.PHONY: test lint format type-check clean help ruff-check ruff-format-check mypy-check babel-update babel-check babel-add babel-extract release
 
 help:
 	@echo "Available commands:"
@@ -35,6 +35,7 @@ help:
 	@echo "  babel-add           Add a new language (usage: make babel-add LANG=es)"
 	@echo "  babel-extract       Extract translatable strings to messages.pot"
 	@echo "  clean               Remove cache files"
+	@echo "  release             Tag origin/main as today's next vYYYY.M.D.N and publish it (ARGS=--dry-run prints the tag only)"
 
 test:
 	# Set PYTHONPATH to current directory to ensure tests can find other test modules
@@ -61,6 +62,9 @@ format:
 
 type-check:
 	$(MYPY_CMD)
+
+release:
+	scripts/release.sh $(ARGS)
 
 clean:
 	find . -type d -name "__pycache__" -delete

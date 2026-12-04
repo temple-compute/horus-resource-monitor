@@ -150,6 +150,24 @@ uv run make test         # pytest + coverage
 uv run make lint         # ruff + mypy (strict)
 ```
 
+### Releasing
+
+Releases use calendar versions, the same scheme as tc-os: tag
+`vYYYY.M.D.N`, where the date is today in UTC with no zero padding and `N`
+starts at 1 each day (`v2026.12.4.1`, then `v2026.12.4.2`). The package
+version is the tag without the `v`, so `2026.12.4.1`. Older `v0.x` releases
+stay as they are, and calendar versions sort above them.
+
+Merging to `main` never releases. To cut one by hand:
+
+```bash
+make release ARGS=--dry-run   # print the next tag only
+make release                  # signed tag on origin/main, push, GitHub release
+```
+
+Publishing the GitHub release runs the Release workflow, which rejects any
+tag that is not `vYYYY.M.D.N` and uploads the package to PyPI.
+
 ## License
 
 MIT.
