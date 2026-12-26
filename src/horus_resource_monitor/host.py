@@ -1,4 +1,4 @@
-# Copyright (C) 2026 YOUR_ORGANIZATION_NAME
+# Copyright (C) 2026 Temple Compute
 # Licensed under the MIT License. See LICENSE for details.
 """
 What machine a task runs on, and how much of it the task was given.

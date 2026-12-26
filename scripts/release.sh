@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cut a release: tag origin/main as vYYYY.M.D (UTC date) for the day's first
-# release and vYYYY.M.D.1, .2, ... after it, as tc-os does. Push the tag and
+# release and vYYYY.M.D.1, .2, ... after it. Push the tag and
 # publish a GitHub release, which runs the Release workflow. --dry-run only
 # prints the next tag.
 set -euo pipefail

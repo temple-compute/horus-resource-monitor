@@ -1,6 +1,8 @@
 [project]
 name = "horus-resource-monitor"
 description = "Horus runtime plugin that measures each task's RAM, CPU, wall time, disk I/O and GPU usage and reports it."
+readme = "README.md"
+authors = [{ name = "Temple Compute" }]
 requires-python = ">=3.13"
 license = "MIT"
 classifiers = [
@@ -8,6 +10,10 @@ classifiers = [
 ]
 dependencies = ["horus-runtime>=0.3.0", "psutil~=7.0"]
 dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://templecompute.com"
+Documentation = "https://docs.templecompute.com"
 
 [project.entry-points."horus.middleware.executor"]
 resource_probe = "horus_resource_monitor.middleware.executor_probe"

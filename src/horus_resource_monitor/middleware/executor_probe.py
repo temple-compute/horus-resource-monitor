@@ -1,4 +1,4 @@
-# Copyright (C) 2026 YOUR_ORGANIZATION_NAME
+# Copyright (C) 2026 Temple Compute
 # Licensed under the MIT License. See LICENSE for details.
 """
 Probe lifecycle: start a probe around *every* executor, whatever it is.
