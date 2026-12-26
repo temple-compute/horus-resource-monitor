@@ -1,11 +1,21 @@
 # horus-resource-monitor
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/license/mit)
 
 A [horus-runtime](https://github.com/temple-compute/horus-runtime) plugin that
 measures each task's **RAM, CPU, wall time, disk I/O and GPU** usage, streams a
 live time series while the task runs, and writes a report at the end of a run.
+
+## Install
+
+```bash
+pip install horus-resource-monitor
+```
+
+Horus loads the plugin on its own: every `horus run` in that environment is
+measured from then on, and writes `horus_resource_report.json` in the current
+directory. Everything stays on your machines; nothing is sent anywhere.
 
 ---
 
@@ -40,7 +50,7 @@ channel (`get_file`) — so it works identically for local and SSH targets — a
 emits a `TaskResourceEvent`. A subscriber aggregates all tasks into a summary
 table (logged) and a JSON report.
 
-Three components, wired via entry points:
+Four components, wired via entry points:
 
 | Entry point | Class | Role |
 |---|---|---|
@@ -139,20 +149,17 @@ the Slurm job when there is one.
 
 ## Development
 
-Requires Python ≥ 3.13 and [uv](https://docs.astral.sh/uv/). During local
-development the plugin builds against the in-tree horus-runtime via
-`[tool.uv.sources]` in `pyproject.toml` (it depends on the
-`TargetCommandMiddleware` domain).
+Requires Python ≥ 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync --group dev      # create venv + install (editable horus-runtime)
+uv sync --group dev      # create venv + install
 uv run make test         # pytest + coverage
 uv run make lint         # ruff + mypy (strict)
 ```
 
 ### Releasing
 
-Releases use calendar versions, the same scheme as tc-os: the first
+Releases use calendar versions: the first
 release of a day is tagged `vYYYY.M.D` (today in UTC, no zero padding), and
 later ones that day `vYYYY.M.D.1`, `.2` and so on (`v2026.12.4`, then
 `v2026.12.4.1`). The package version is the tag without the `v`, so
